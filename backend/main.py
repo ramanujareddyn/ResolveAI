@@ -72,3 +72,64 @@ def create_incident(request: IncidentRequest):
         status="received",
         created_at=datetime.now(timezone.utc)
     )
+
+import logging
+
+import httpx
+
+from fastapi import HTTPException
+from ollama import ResponseError
+from pydantic import ValidationError
+
+from backend.schemas.investigation import (
+    InvestigationRequest,
+    InvestigationResponse
+)
+
+from backend.services.llm_service import (
+    investigate_incident
+)
+
+logger = logging.getLogger(__name__)
+
+@app.post(
+    "/api/v1/investigate",
+    response_model=InvestigationResponse
+)
+async def investigate(
+    request: InvestigationRequest
+):
+    try:
+        return await investigate_incident(request)
+
+    except httpx.TimeoutException:
+        raise HTTPException(
+            status_code=504,
+            detail="Model inference timed out"
+        )
+
+    except (httpx.RequestError, ConnectionError):
+        raise HTTPException(
+            status_code=503,
+            detail="Model server is unavailable"
+        )
+
+    except ResponseError:
+        raise HTTPException(
+            status_code=502,
+            detail="Model server returned an error"
+        )
+
+    except (ValidationError, ValueError):
+        raise HTTPException(
+            status_code=502,
+            detail="Invalid or unsupported model output"
+        )
+
+    except Exception:
+        logger.error("Unexpected investigation failure")
+
+        raise HTTPException(
+            status_code=500,
+            detail="Investigation failed"
+        )
